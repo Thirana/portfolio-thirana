@@ -1,0 +1,300 @@
+---
+title: "Backend on Google Cloud, part 1: from one hand-built VM to a group that can scale out"
+cardTitle: "Backend on Google Cloud, part 1: scaling"
+date: "2026-11-16"
+summary: "I moved the MO Marketplace backend from one hand-built VM to a managed VM group on Google Cloud, next to its database, and removed everything that assumed a single server. A typical request now takes 91% less time."
+company: "mo-marketplace"
+mark: "/diagrams/work/backend-vm-group-scaling/mark.svg"
+draft: true
+highlights:
+  - icon: "server"
+    label: "Managed VM group"
+  - icon: "workflow"
+    label: "Rolling deploys"
+  - icon: "route"
+    label: "Staged traffic switch"
+  - icon: "cloud"
+    label: "Next to the database"
+tech:
+  [
+    "Compute Engine",
+    "Managed instance groups",
+    "Cloud Load Balancing",
+    "Cloud Build",
+    "Artifact Registry",
+    "Secret Manager",
+    "Cloud Scheduler",
+    "Cloud Monitoring",
+    "Docker",
+  ]
+glance:
+  - label: "Before"
+    value: "One VM, set up by hand, in a different region from the database"
+  - label: "After"
+    value: "A managed VM group in the database's zone, built from one template, behind a load balancer"
+outcomes:
+  - "Product page and checkout requests take 94 to 96% less time, and the slowest 1 in 20 requests are more than twice as fast."
+  - "Deploys cause no downtime: a new VM must be healthy before an old one is removed, and rolling back uses the same steps with the previous template."
+  - "A VM that stops responding is rebuilt by the group automatically."
+  - "Scheduled jobs, configuration and database connections no longer assume one server, so adding VMs is a change to the group's size."
+  - "Production traffic moved in four stages, each reversible in seconds, and the move caused no errors."
+---
+
+This is the first of two notes on moving the MO Marketplace backend onto a managed VM group on Google Cloud. This one covers how the new VMs are built, how they are deployed, what had to change before more than one copy of the API could run, and how production traffic moved across. Part 2 covers the network, identities and secrets.
+
+## The problem
+
+The backend is the main API of MO Marketplace. It ran on one VM, set up by hand, with the search engine and a log shipper on the same machine.
+
+- **The VM and the database were in different regions.** Every query made a round trip between them. The VM's CPU was almost idle: requests were slow because they waited on the database, not because the server was busy.
+- **Every deploy stopped the API.** A deploy built a new image, connected to the VM over SSH, stopped the running container and started the new one. Between the two, nothing answered.
+- **The load balancer could not tell a server that was still starting from a ready one.** Its health check only tested that the port accepted a TCP connection.
+- **The VM could not be rebuilt with confidence.** It had no template, so there was no exact description of how to make another one.
+
+<Callout title="The goal">
+
+Run the backend as a group of identical, replaceable VMs in the same zone as the database, deploy with no downtime, and move production traffic onto it with no errors for users.
+
+</Callout>
+
+## Rules for the move
+
+Before changing anything, I set a few rules for the whole move:
+
+- **No code changes as part of the move.** The same code and settings ran in the new setup. Any code change the move needed went out as its own release, before the switch.
+- **One change at a time.** Anything large was measured on its own, so a problem could be traced to one change.
+- **The same steps for every change:** a read-only check, a backup of the current state, the change, a second check, and a row in the move log.
+- **Nothing old is deleted** until its replacement has carried the traffic and the old part has had nothing to do for a few days.
+
+## The setup after the move
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/setup-after.svg"
+  alt="Clients send HTTPS requests to the API through a CDN, then a global load balancer with Cloud Armor and a backend service. The load balancer sends requests only to ready VMs in a managed instance group, which sits in the database's zone. Every VM in the group is built from one instance template. One VM is drawn solid, as running now, and two are dashed, as VMs added by raising the group's size. From the group, the VMs reach Cloud SQL and the search server over private addresses inside the same zone, and reach outside services such as payments and delivery through Cloud NAT, which gives one fixed address out. Cloud Scheduler sends its job calls through the load balancer, so each call reaches one VM."
+  width={725}
+  height={760}
+  caption="The backend setup after the move"
+/>
+
+Requests reach the API through the CDN and a global load balancer, which sends them to a backend service. The backend service points at a managed instance group: a set of VMs that Google keeps at the size I ask for, all made from the same instance template. The group runs in the same zone as the database.
+
+## How each VM is built
+
+Any VM in the group can be deleted at any time without losing data. Each one is made from an instance template with:
+
+- **A pinned OS image.** Every VM, whether created by a deploy or by the group replacing a failed one, runs the exact OS image that was tested. Moving to a newer image is a deliberate change.
+- **Shielded VM** with Secure Boot, a virtual TPM and integrity monitoring.
+- **No public IP**, and a service account of its own (part 2).
+
+When a VM boots, a startup script in the template sets it up:
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/boot-sequence.svg"
+  alt="A timeline of what every VM does on boot. One: read the instance metadata, which holds the image digest and the secret names. Two: install Docker and the Ops Agent, on first boot only. Three: read the configuration from Secret Manager, as the VM's own service account. Four: write it to a folder in memory that only root can read and that is gone on shutdown. Five: pull the image by digest, the exact image that was tested. Six: start the container with the configuration mounted read-only and without privileged mode. Beside it, the system journal shows one tagged line per step, from read metadata to container started, or a line saying which line of the script failed. Each step retries a few times before the script gives up. No data is kept on the disk, so the VM can be deleted at any time."
+  width={750}
+  height={490}
+  caption="What the startup script does on every boot"
+/>
+
+1. Read its settings from the instance metadata.
+2. On first boot, install Docker and the Ops Agent, which ships logs and metrics.
+3. Read the API's configuration from Secret Manager and write it to a folder that only exists in memory.
+4. Pull the API image from Artifact Registry, **by digest, not by tag**, so the VM runs the exact image that was tested.
+5. Start the container, with the configuration mounted read-only.
+
+Each step retries a few times before giving up, and every step writes a tagged line to the system journal. If one fails, the script writes which line failed. So a slow or failed boot can be checked in the logs, without connecting to the VM.
+
+No data is kept on the VM's disk. All state lives in the database, the search server and the cache, and the configuration is read again on every boot.
+
+## Health checks
+
+The group and the load balancer each check whether a VM is healthy, and each uses its own check:
+
+| Check     | Question it answers                              | Used by          | What happens when it fails                  |
+| --------- | ------------------------------------------------ | ---------------- | ------------------------------------------- |
+| Liveness  | Is the process running and answering?            | The VM group     | The VM is deleted and a new one is created |
+| Readiness | Can it serve requests now (database and cache)? | The load balancer | The VM gets no traffic, but is left running |
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/health-checks.svg"
+  alt="Two checks probe the same VM over HTTP. The readiness check asks whether the VM can serve requests now and checks the database and the cache; it is read by the load balancer, and when it fails the VM gets no traffic but keeps running. The liveness check asks whether the process is answering and checks only the API process; it is read by the VM group, and when it fails the VM is deleted and rebuilt, after more failures in a row. When the cache in the other region has a problem, readiness fails and liveness passes, so VMs leave traffic until the cache is back and none is rebuilt. With one shared check, the group would delete healthy VMs, build new ones that also fail, and repeat."
+  width={720}
+  height={590}
+  caption="Readiness and liveness checks, and what each one controls"
+/>
+
+The checks are separate because of the cache. The cache is hosted in another region and the readiness check includes it. If the group used readiness to decide when to replace a VM, a problem with the cache would make it delete healthy VMs, create new ones that also fail the check, and repeat. With liveness driving replacement, a cache problem takes VMs out of the load balancer until it is fixed, and no VM is rebuilt.
+
+Replacing a VM is a bigger step than taking it out of traffic, so the liveness check runs less often and needs more failures in a row, and the group waits long enough for a new VM to finish booting before it starts checking.
+
+## Rolling deploys
+
+A deploy is a rolling update of the group to a new template. The update policy controls the order:
+
+- **Max surge 1, max unavailable 0.** The group adds a new VM before it removes an old one, and never goes below the size I set.
+- **Min ready.** The new VM has to stay healthy for a minute before the old one is removed, so a VM that passes one check and then fails is caught before the old copy is gone.
+- **Connection draining.** When the old VM is removed from the load balancer, requests already in progress are allowed to finish. The draining time matches the load balancer's request timeout, since no request can run longer than that. The old backend had a much longer draining time, which made every update slower.
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/rolling-update.svg"
+  alt="A timeline of one rolling update with two lanes. The old VM serves traffic while a new VM is created and boots with no traffic. When the new VM is healthy it starts serving, so two VMs serve at once. After the min-ready wait, the old VM is drained, finishing its open requests, and then deleted, leaving the new VM serving. The number of VMs serving goes 1, 2, 1, so at least one VM is serving at all times. The policy is max surge 1, max unavailable 0, min-ready and connection draining. If the new VM never becomes healthy, the old VM is not removed and keeps serving."
+  width={752}
+  height={342}
+  caption="The order of one rolling update"
+/>
+
+If the new VM never becomes healthy, the old one is never removed. A bad release stops the update, and the old VM keeps serving.
+
+The min-ready setting is only available in the beta version of the `gcloud` command, and the update policy can only be read back in full with a beta command too. A rolling update started with the normal command can drop the setting without any warning. The pipeline always passes all three values with the beta command, and a final step reads the policy back and fails the build if any of them has changed.
+
+## Changes needed to run more than one VM
+
+A managed group can be resized with one command, but only if nothing in the system assumes there is one server. The group runs one VM today, and two during every deploy, so the following had to change first.
+
+### Timers inside the API process
+
+Two jobs ran on timers inside the API process: one that starts and ends flash sales and sends their notifications, and a sweep that expires unfinished payments with one of the payment providers. With two VMs, both timers would run on both VMs, and a flash sale notification would go out twice.
+
+My first plan was to add switches that turn the timers off on every VM except one. That would have worked for two VMs, but it adds settings that have to be correct on every VM, and it breaks again whenever the group is resized. So I moved the jobs out of the API process instead:
+
+- **Each job became an HTTP route**, called by a Cloud Scheduler job through the load balancer. The load balancer sends each call to one VM, so the job runs once on each schedule, however many VMs there are.
+- **The timers were removed from the code** in the same release.
+- **The notification step records that it has run**, so if Cloud Scheduler ever delivers the same call twice, the second one does nothing.
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/scheduled-jobs.svg"
+  alt="Two sides compared. Before: timers in the code. VM 1 and VM 2 each run the same timer, each timer fires, and each VM sends a notification, so the same notification goes out twice. After: Cloud Scheduler makes one call to a route through the load balancer. The load balancer picks one VM: VM 2 runs the job and the notification is sent once, while VM 1 is not called. A repeated call does nothing, because the job records that it ran. Below, the option not chosen: a switch that turns the timers off on all but one VM, which would need setting correctly on every VM and again after every resize."
+  width={780}
+  height={419}
+  caption="Scheduled jobs before and after the move"
+/>
+
+This was the one code change made for the move, released and checked on staging and then production before any production traffic reached the new VMs.
+
+### Database connections
+
+Each VM keeps its own pool of database connections. Before the switch, I added up the worst case: the pool size, multiplied by every copy of the API that could run at once (the old VM, the new VMs, and the extra VM during a rolling update), plus the other services that use the same database. It fitted well inside the database's connection limit.
+
+Watching the pool during the switch also showed that a full pool did not mean the API was busy. The pool opens connections only when it needs them and never closes them, so the number of open connections only records the busiest moment since the VM started. Connections that were actually in use stayed near zero. Working it out from request rate and how long each request holds a connection gave the same result: at this traffic, query time limits the API, not the pool size.
+
+### Outgoing connections
+
+The new VMs have no public IP, so all their calls to outside services leave through one Cloud NAT address. Each VM gets a share of the NAT's ports, and each port carries one connection to a given destination. The NAT had been set to a small fixed number of ports per VM. I changed it to dynamic allocation, so a VM that calls one service heavily gets more ports when it needs them.
+
+### Configuration
+
+Every VM reads the same secret at boot, so every VM has the same configuration, and a new VM never needs a file copied onto it.
+
+With these changes, running more VMs is a change to the group's size. Scheduled jobs still run once, every VM has the same configuration, and the connection budget already counts more than one VM.
+
+## The deploy pipeline
+
+A merge to the release branch starts a Cloud Build trigger:
+
+1. Build the API image, with no configuration inside it.
+2. Push it to the API's own repository in Artifact Registry, in the same region as the VMs.
+3. Read the template the group uses now.
+4. Make a copy of it with exactly one value changed: the image digest.
+5. Create the new template, named with the date and the commit.
+6. Start a rolling update to it, and check that the update policy has not changed.
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/deploy-pipeline.svg"
+  alt="The deploy pipeline. A merge to the release branch starts Cloud Build, which builds the image with no configuration inside and pushes it to Artifact Registry with a tag. The template in use lists machine type, pinned OS image, no public IP, service account, startup script and an image digest. The pipeline copies it and changes one field: the new template has the same values for everything except the image digest, which is the new image's digest. A rolling update moves the group to the new template, then the pipeline reads the update policy back and fails the build if a value changed. Template names start with the date, then the commit, so they sort by time. Rolling back is a rolling update to the previous template."
+  width={780}
+  height={531}
+  caption="Each deploy copies the live template and changes only the image digest"
+/>
+
+In step 4, the pipeline does not describe the template itself. It copies the one that is running and changes one field, so a forgotten flag in a build file cannot produce a VM that differs from the tested one. It also keeps the startup script, which reads secrets, out of the application repository. Templates are named with the date first, so the list sorts by time, which makes it easier to pick a version to roll back to.
+
+The build runs as its own service account with a custom role that allows only what a deploy needs (part 2).
+
+| Task                  | How                                                                          |
+| --------------------- | ---------------------------------------------------------------------------- |
+| Release new code      | Merge to the release branch                                                  |
+| Change configuration  | Add a new version of the secret, then a rolling replace; no build needed    |
+| Roll back a release   | Rolling update to the previous template                                      |
+
+Rolling back depends on the previous image still being in the registry. The registry has clean-up rules to keep it small, and I set them so that they only delete untagged images. Every image a template refers to is tagged, so a clean-up rule can never delete the image a rollback needs.
+
+## Moving production traffic
+
+The old VM and the new group ran side by side behind the same load balancer. The new group got its own backend service, and the URL map sent a share of the requests to each one by weight:
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-scaling/traffic-split.svg"
+  alt="Four columns show the share of production traffic on the new VM group at each stage: 1%, 10%, 50% and 100%, with the rest on the old VM. At 1% I watched for any error on the new side; at 10%, errors and response times per route group; at 50%, 24 hours side by side, used for the measurement; at 100%, the old VM was kept at 0% as a fallback. Each step exports the URL map, changes the two weights, validates the file and imports it. Dashed arrows point back to the previous stage: going back is importing the saved file from the step before, which takes seconds."
+  width={750}
+  height={432}
+  caption="Traffic moved to the new group in four steps"
+/>
+
+| Stage | Share on the new VMs | What I watched                                                       |
+| ----- | -------------------- | -------------------------------------------------------------------- |
+| 1     | 1%                   | Any error on the new side, and that real requests arrived            |
+| 2     | 10%                  | Error rates and response times per route group, CPU and memory       |
+| 3     | 50%                  | A full day side by side, for the measurement below                   |
+| 4     | 100%                 | The same, with all traffic on the new group                          |
+
+Each step was the same operation: export the URL map, change the two weights with a small script that refused to run if it changed anything else, validate the file, then import it. The saved file from the step before was the rollback, and importing it took seconds. No step needed to be undone.
+
+A few things were in place before the first request reached the new VMs:
+
+- **A release freeze.** While both sides took traffic, they had to run the same release, or a user could get different behaviour from one request to the next. The old pipeline only deployed to the old VM, so no releases went out until the new pipeline was working.
+- **An alert on server errors from the new side, counted at the load balancer.** At 1%, even a complete failure of the new VMs would barely change the overall error rate, so the existing uptime checks would stay green. Counting at the load balancer also catches errors the API never sees, such as the load balancer finding no healthy VM.
+- **Checks from a new VM with no traffic on it:** that it could reach every outside service the API calls, and that the database connection used the private address.
+- **The same tokens on both sides.** At the 10% stage, I compared rejected login tokens on the old and new VMs. They had the same reasons at the same rate, which confirmed both sides used the same signing key.
+
+One path never ran during the side-by-side period: no card payment confirmation arrived from the payment provider over the whole weekend. After the switch, a test purchase was made to check that path, and the payment went through end to end.
+
+## How the result was measured
+
+The usual way to measure a change like this is to compare a week before it with a week after it. Traffic differs from one week to the next, so that comparison is not reliable. I planned to record a baseline day first, but used a side-by-side run instead: at the 50% stage, both setups served the same traffic for a full 24 hours.
+
+- **The same traffic.** The load balancer picked the side at random for each request, so both sides served the same users at the same hours.
+- **The same release and database.** Both sides ran the same code against the same data. The only difference was where the server ran.
+
+Four things had to be handled before the numbers could be relied on:
+
+- **Health checks and scheduled jobs were left out.** No user waits on them. Health checks were over a third of all requests, and over half at quiet hours, and they are slow for reasons unrelated to the move. An early reading on a quiet morning showed almost no improvement because of them. Splitting the requests by type showed the real change.
+- **The old side logged only a sample of its requests,** so counts from the two sides had to be corrected before they could be compared. Percentiles and error rates compare directly.
+- **My own log script had a row limit** that silently cut longer windows short. Readings labelled as long windows had covered only part of the time. I raised the limit and made the script print a warning whenever it is reached.
+- **Slow-request percentiles only for busy routes.** A p95 needs a few hundred requests to mean anything, so it is only shown for routes that had enough.
+
+## The result
+
+Customer requests only, over the same 24 hours, old and new side by side:
+
+| Request                                      | Change                                |
+| -------------------------------------------- | ------------------------------------- |
+| Typical request (median)                     | 91% less time, about 11 times faster  |
+| Slowest 1 in 20 (p95)                        | 56% less time, more than twice as fast |
+| Slowest 1 in 100 (p99)                       | 58% less time                         |
+| Product page                                 | 96% less time                         |
+| Checkout                                     | 94% less time                         |
+| Order tracking                               | 97% less time                         |
+| Sign-in (phone verification, token refresh)  | 96 to 98% less time                   |
+
+All but three of the routes measured got faster, and the move caused no errors at any stage.
+
+The median improved far more than the slowest requests. Each database query used to pay a fixed cost for the trip between the two regions. A typical request is mostly database queries, so removing that cost removed most of its time. A slow request also waits on other things, such as calls to outside services and large responses, which the move did not change.
+
+Two routes got slightly slower:
+
+- **The route that returns text for each language** was slow on both sides by about the same amount. Its time goes on the size of the response, not on the database, so the move could not help it.
+- **Seller search** reads very little from the database, and search was still on the old VM in the other region at that point.
+
+At full traffic, the new VM's CPU stayed low and its memory stayed flat, on a smaller machine type than the old VM. The old VM stayed attached to the load balancer with no traffic, so going back was still one import, until it was removed later.
+
+## What is next
+
+- **A second VM all the time.** At one VM, a VM that hangs is rebuilt by the group, but there is no other copy to serve requests while that happens. Nothing in the setup prevents a second VM; it is a change to the group's size.
+- **A prepared VM image** with Docker and the Ops Agent already installed, so a new VM is ready sooner.
+
+## Why this mattered
+
+- **Product pages and checkout improved the most.** Both spent most of their time on database round trips, which the move removed.
+- **Releases can go out during working hours.** Deploys no longer stop the API, so they do not need to wait for quiet hours.
+- **Less work by hand.** Replacing a failed VM, changing configuration and rolling back each follow one known procedure, and none of them needs someone to connect to a server.
+- **Scaling out is a size change.** When one VM is not enough, more are added by changing the group's size.
