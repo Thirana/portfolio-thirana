@@ -5,7 +5,6 @@ date: "2026-11-16"
 summary: "I moved the MO Marketplace backend from one hand-built VM to a managed VM group on Google Cloud, in the same zone as its database, and removed everything that assumed a single server. The median response time for customer requests dropped by 91%."
 company: "mo-marketplace"
 mark: "/diagrams/work/backend-vm-group-scaling/mark.svg"
-draft: true
 highlights:
   - icon: "server"
     label: "Managed VM group"
@@ -40,7 +39,7 @@ outcomes:
   - "Production traffic moved in four stages, each reversible in seconds, and the move caused no errors."
 ---
 
-This is the first of two notes on moving the MO Marketplace backend onto a managed VM group on Google Cloud. This one covers how the new VMs are built, how they are deployed, what had to change before more than one copy of the API could run, and how production traffic moved across. Part 2 covers how the backend was secured, including one way in, private database access, no secrets in images and least-privilege identities.
+This is the first of two notes on moving the MO Marketplace backend onto a managed VM group on Google Cloud. This one covers how the new VMs are built, how they are deployed, what had to change before more than one copy of the API could run, and how production traffic moved across. Part 2 covers how the backend was secured, including one way in, private database access, configuration kept out of images and least-privilege identities.
 
 ## The problem
 

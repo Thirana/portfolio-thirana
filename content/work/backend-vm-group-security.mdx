@@ -1,0 +1,189 @@
+---
+title: "Backend on Google Cloud, part 2: one way in, private paths and narrow identities"
+cardTitle: "Backend on Google Cloud, part 2: security"
+date: "2026-12-02"
+summary: "As part of moving the MO Marketplace backend to a managed VM group, I made sure it can only be reached through controlled, checked paths, and that each part can only do its own job. Every request from the internet passes Cloud Armor at the load balancer, database and search traffic stays off the public internet, and images no longer carry the configuration file."
+company: "mo-marketplace"
+mark: "/diagrams/work/backend-vm-group-security/mark.svg"
+draft: true
+highlights:
+  - icon: "door"
+    label: "One way in"
+  - icon: "lock"
+    label: "Private database and search"
+  - icon: "key"
+    label: "Configuration out of images"
+  - icon: "shield"
+    label: "Least-privilege identities"
+tech:
+  [
+    "VPC firewall rules",
+    "Cloud NAT",
+    "Cloud SQL private IP",
+    "Secret Manager",
+    "IAM custom roles",
+    "Identity-Aware Proxy",
+    "Cloud Armor",
+    "Compute Engine",
+  ]
+glance:
+  - label: "Before"
+    value: "Three ways into the API, public paths to the database and search, configuration inside every image, and one broad identity for the VM and builds"
+  - label: "After"
+    value: "One way in through the load balancer, private paths to the database and search, configuration read at boot, and a narrow identity for each job"
+outcomes:
+  - "The API VMs have no public IP. From the internet, the only way in is through the load balancer and Cloud Armor."
+  - "The backend reaches the database and search over private addresses inside the same zone."
+  - "Search runs on its own server with no public IP. Production and staging each use a key that only reaches their own data."
+  - "The configuration file is no longer built into images. Each VM reads it at boot into memory."
+  - "The VMs and the production deploy pipeline each run as their own service account, with only the permissions they use."
+---
+
+This is part 2 of moving the MO Marketplace backend to a managed VM group. [Part 1](/work/backend-vm-group-scaling) covers how the VMs are built and deployed and how production traffic moved across.
+
+## The problem
+
+Like the single VM itself, most of the backend's network and access setup came from MO's early stage. Before changing anything, I reviewed it read-only: weeks of load balancer and firewall logs to see who called what and from where, and a search of the code and build files.
+
+- **There were three ways into the API, and only one was checked.** Requests to the main API address went through the load balancer, where Cloud Armor checks them. An older API address and the VM's own public IP both went straight to the VM, skipping those checks, and the logs showed scanners using both.
+- **Search was open to the internet.** The search engine ran on the API's VM, with its port open to every address. One admin key protected it, and production, staging and a test service all used that same key, so staging could change production's search data.
+- **The database had only a public address.** The backend reached it across regions, through an allow list.
+- **The whole configuration file was copied into every container image** at build time.
+- **The VM and every build ran as one default account** that had full control of the project. A change to a build file could have granted itself anything.
+
+These are common in an early-stage product, where the first priority is getting it working. They matter more as the product grows and more people and services depend on it.
+
+<Callout title="The goal">
+
+Leave the load balancer as the only way in, keep traffic to the database and search on private addresses, keep configuration out of images, and give each part of the system only the access it uses.
+
+</Callout>
+
+## One way in
+
+The new VMs have no public IP, so nothing on the internet can reach them directly. A firewall rule lets Google's load balancer and health check ranges reach the API port on VMs with the backend's network tag. Every request from outside now passes through the load balancer and its Cloud Armor policy.
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-security/ways-in.svg"
+  alt="Two sides compared. Before: three ways in. From the internet, the main address went through the load balancer and Cloud Armor to the old VM, while an older address over plain HTTP and the VM's own public IP went straight to the VM. Only the first path was filtered, and scanners reached the VM on the two unfiltered paths. The old VM ran the API and search and had a public IP. After: one way in. From the internet, the main address goes through the load balancer and Cloud Armor to the VM group, which has no public IP and allows SSH only through IAP. Every request passes the same rules."
+  width={800}
+  height={430}
+  caption="The ways into the backend before and after the move"
+/>
+
+SSH is only possible through Identity-Aware Proxy, with OS Login. A higher-priority rule denies SSH from every other address.
+
+The older address could not simply be switched off. Some scheduled jobs still called it, and payment providers and other third-party services still had it registered for their callbacks. I moved the scheduled jobs to the main address and updated each of those third-party services to use it as well. Once the logs showed nothing reaching the old path, the old VM, its address and its public IP were removed.
+
+## Calls out through Cloud NAT
+
+Without a public IP, the VMs reach outside services through Cloud NAT, which gives them one fixed address. Outside services that only accept known addresses were given this one. Before any production traffic reached the new VMs, I checked from a new VM that every outside service the API calls was reachable through the NAT.
+
+## Reaching the database privately
+
+The database moved onto a private address with private services access:
+
+1. Reserve an internal address range and connect it to Google's service network.
+2. Turn on the database's private IP.
+3. Point the backend's configuration at the private address.
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-security/private-paths.svg"
+  alt="Two areas. Outside, the public internet: backend traffic to the database and search does not pass through it. Inside Google Cloud are two networks. MO's network, in the database's zone, holds the backend VMs and the search VM, both with no public IP; the backend reaches search at a private address. Google's service network holds Cloud SQL with a private IP. The backend reaches Cloud SQL over private addresses only, through a reserved internal range peered with Google's service network, and a query takes about 98% less time than across regions. Below, the setup before: the backend reached the database across regions at its public address, and reached search through the old VM's public IP."
+  width={800}
+  height={537}
+  caption="How the backend reaches the database and search after the move"
+/>
+
+Turning on the private IP restarts the database, so I took an on-demand backup first, ran the change at a quiet hour, and recorded how long the restart took for future planning.
+
+A query on an open connection now takes about 98% less time than it did across regions. That is most of the speed-up described in part 1.
+
+## Search on its own private server
+
+Search moved off the API's VM onto its own small VM:
+
+- **No public IP.** It is reachable only from inside the network, on a reserved internal address.
+- **Data on a separate disk,** with daily snapshots. The VM can be rebuilt without losing the index, and it has deletion protection.
+- **A new admin key,** generated straight into Secret Manager and never shown. The VM reads it at boot into a file in memory that only root can read, and mounts it read-only into the container. A key passed as an environment variable or a command-line flag shows up in tools that list containers and processes on the host; a root-only file does not. The old shared key was retired with the old server.
+
+### A key for each environment
+
+Production and staging share the server, and each has its own key limited to its own collections. I tested it with a request that had to fail: production's key gets a 401 on staging's data, and staging's key gets a 401 on production's. Neither key can create or manage keys.
+
+### Firewall rules in priority order
+
+Firewall rules are checked in priority order, and the first rule that matches decides. An allow rule only filters anything if nothing earlier in the order already allows the same traffic. So the search port has three rules at the top of the order:
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-security/firewall-order.svg"
+  alt="Connections to the search port meet three rules, checked top to bottom, and the first match decides. Rule 1 allows the search port from the backend tag, so connections from the backend VMs reach the search VM. Rule 2 allows it from the staging tag, so staging reaches the search VM. Rule 3 denies the search port from every address and is logged, so any other source, with neither tag, is dropped. Other rules in the network come after these and are never reached for the search port."
+  width={800}
+  height={444}
+  caption="The firewall rules in front of the search port, in the order they are checked"
+/>
+
+A connection that is not from one of the two tags meets the deny rule first, so the result does not depend on any other rule in the network. I tested it from both sides: the backend VM reached search, a VM without either tag timed out, and the firewall log showed each connection under the rule that decided it.
+
+### Moving the data without losing writes
+
+The search data had to move while the API kept writing to it. The search engine can take a consistent snapshot while it keeps running, so there was no write pause:
+
+1. Take a snapshot on the old server and restore it on the new one. Compare collections and document counts.
+2. Create the scoped keys on the new server. They live in the data folder, so they had to be made after the restore.
+3. Point the backend at the new server with a rolling update.
+4. Catch up on any writes that reached the old server between the snapshot and the switch.
+
+The data has no "last updated" field, so there was no way to ask the old server what had changed. Instead I exported both servers after the switch and compared each document with the snapshot:
+
+| Old server now      | New server now      | Action on the new server   |
+| ------------------- | ------------------- | -------------------------- |
+| Differs from snapshot | Same as snapshot  | Copy the old server's copy |
+| Not in snapshot     | Not there           | Create it                  |
+| Missing             | Same as snapshot    | Delete it                  |
+| Differs from snapshot | Differs from snapshot | Re-sync it from the database |
+
+A handful of documents were carried across, and a second compare found none left.
+
+## Configuration out of images
+
+Before the move, the build copied the whole production configuration file into the image, so every copy of the image carried it. Now the image has no configuration in it:
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-security/config-at-boot.svg"
+  alt="Two sides compared. Before: the whole production configuration file was copied into the container image at build time, so the image repository and every VM held a copy of it, and a config change meant a new build and a new image. After: Secret Manager holds the configuration and the signing key. Each backend VM reads them at boot with its own account into a folder in memory that only root can read, and mounts that folder read-only into the container, which is not privileged. A config change is a new secret version and a rolling replace, with no new build."
+  width={800}
+  height={481}
+  caption="Where the configuration lives before and after the move"
+/>
+
+The signing key for login tokens is a second secret, read the same way.
+
+## Narrow identities
+
+<Diagram
+  src="/diagrams/work/backend-vm-group-security/identities.svg"
+  alt="Two service accounts and what each can do. The VM service account, used by every backend VM, can write logs and metrics, read its two secrets and no others, and pull from one image repository. The pipeline service account, a custom role for production deploys, can push to one image repository, create instance templates, roll the VM group to a template, read the health checks, and act as the VM account and no other. Neither account can change IAM, load balancers, secrets, storage buckets or the database. Below, the setup before: one default account with full control of the project ran the VM and every build."
+  width={800}
+  height={446}
+  caption="What each service account can do after the move"
+/>
+
+### The VMs
+
+The VMs run as their own service account, which can only write logs and metrics, read its two secrets and pull images from the backend's one repository. People who need SSH get it through a group, not through a shared key.
+
+### The deploy pipeline
+
+The production pipeline runs as a second service account with a custom role. Instead of starting from a broad predefined role and trimming it, I started from nothing and ran the pipeline by hand. Each failed build named the exact permission it was missing, and I added only that one. After a few rounds the build passed, and the role is a written list of exactly what a deploy touches: templates, VMs and their disks, the VM group and its health checks.
+
+The role cannot change IAM, load balancers, secrets, storage buckets or the database. The pipeline can act as the VMs' service account and no other.
+
+Creating and updating a custom role needs a right my own role did not include. I granted it to myself with a time-limited condition for each round and removed it straight after.
+
+## Why this mattered
+
+- **Fewer ways in.** Every request from outside passes through the same load balancer and the same Cloud Armor rules.
+- **Private paths to data.** Database and search traffic stays inside Google's network, which also removed most of the time each request spent waiting.
+- **Secrets in one place.** Configuration lives in Secret Manager, is read at boot, and is not copied into every image.
+- **Smaller blast radius.** A mistake in a build file or a problem on one VM is limited to what that identity can do, and staging can no longer touch production's search data.

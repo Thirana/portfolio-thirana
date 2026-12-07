@@ -1,0 +1,13 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {"type": "line", "id": "shackle", "x": 30, "y": 50, "width": 44, "height": 34, "points": [[0, 0], [0, -12], [3, -23], [11, -31], [22, -34], [33, -31], [41, -23], [44, -12], [44, 0]], "strokeColor": "#855a12", "backgroundColor": "transparent", "strokeWidth": 5, "roughness": 0.8, "seed": 9101, "roundness": {"type": 2}, "startArrowhead": null, "endArrowhead": null},
+    {"type": "rectangle", "id": "body", "x": 14, "y": 46, "width": 76, "height": 56, "strokeColor": "#855a12", "backgroundColor": "#f3e2bd", "fillStyle": "solid", "strokeWidth": 4, "roughness": 1.4, "seed": 9102, "roundness": {"type": 3}},
+    {"type": "ellipse", "id": "hole", "x": 45, "y": 62, "width": 14, "height": 14, "strokeColor": "#855a12", "backgroundColor": "#855a12", "fillStyle": "solid", "strokeWidth": 2, "roughness": 1.4, "seed": 9103},
+    {"type": "line", "id": "slot", "x": 52, "y": 74, "width": 0, "height": 14, "points": [[0, 0], [0, 14]], "strokeColor": "#855a12", "backgroundColor": "transparent", "strokeWidth": 5, "roughness": 1.4, "seed": 9104, "roundness": null, "startArrowhead": null, "endArrowhead": null}
+  ],
+  "appState": {"viewBackgroundColor": "#ffffff", "gridSize": 20, "exportBackground": false},
+  "files": {}
+}
