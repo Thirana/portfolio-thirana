@@ -10,6 +10,7 @@ import {
   Route as RouteIcon,
   Server,
   ShieldCheck,
+  Star,
   Tag as TagIcon,
   Workflow,
   type LucideIcon,
@@ -77,6 +78,15 @@ function CardByline({ work }: { work: WorkMeta }) {
       <time dateTime={work.date} className="tabular-nums">
         {formatWorkDate(work.date)}
       </time>
+      {work.badge ? (
+        <>
+          <span aria-hidden>·</span>
+          <span className="inline-flex items-center gap-1 font-medium text-gl-primary">
+            <Star className="size-3.5 fill-current" aria-hidden />
+            {work.badge}
+          </span>
+        </>
+      ) : null}
       {work.draft ? (
         <span className="sketch sketch-pill sketch-dashed rounded-full border border-dashed border-gl-border-strong px-2.5 py-0.5 text-[12px] text-gl-text-muted">
           Draft

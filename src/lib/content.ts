@@ -111,6 +111,8 @@ export type WorkMeta = {
   cardTitle?: string;
   /** Hand-drawn sketch shown on the card, e.g. /diagrams/work/<slug>/mark.svg. */
   mark?: string;
+  /** Short starred note in the card's byline, e.g. "My favorite". */
+  badge?: string;
   featured: boolean;
   priority: number;
   draft: boolean;
@@ -402,6 +404,10 @@ function normalizeWorkMeta(
     outcomes: toStringArray(data.outcomes),
     cardTitle: data.cardTitle as string | undefined,
     mark: data.mark as string | undefined,
+    badge:
+      typeof data.badge === "string" && data.badge.trim()
+        ? data.badge.trim()
+        : undefined,
     featured: data.featured === true,
     priority:
       typeof priority === "number" && Number.isFinite(priority)
