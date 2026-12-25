@@ -33,7 +33,6 @@ import { RotatingFacts, type Fact } from "@/components/RotatingFacts";
 import WorkCard from "@/components/WorkCard";
 import { SecurityPractice } from "@/components/SecurityPractice";
 
-const GITHUB_USERNAME = "Thirana";
 const GITHUB_PROFILE_URL = "https://github.com/Thirana";
 
 // Brand tints for the social pills; anything unlisted stays ink.
@@ -62,7 +61,7 @@ export default async function Home() {
     });
   }
 
-  const contributions = getCachedContributions(GITHUB_USERNAME);
+  const contributions = getCachedContributions();
 
   const currentEmployer = WORK_EXPERIENCE.find((e) => e.isCurrentEmployer);
   const currentTitle =
@@ -170,7 +169,7 @@ export default async function Home() {
       <Seam />
 
       <Section title="Contributions" icon={Github} tone="var(--gl-swatch-1)">
-        <div className="card p-5 pb-6">
+        <div className="card p-5">
           <Suspense fallback={<GitHubContributionsFallback />}>
             <GitHubContributions
               contributions={contributions}

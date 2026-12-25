@@ -84,6 +84,7 @@ Code is the source of truth. Keep this file in sync when routing, MDX loading, S
   - `blog`
   - `projects`
 - `REVALIDATE_SECRET` is required for endpoint authorization.
+- The home page contribution graph ends on today's date in Colombo and always spans 35 week columns (`src/lib/contribution-window.ts`). The page refreshes hourly on visits; if a visitor gets a copy from an earlier day, the browser fetches `/api/contributions` and updates the graph. No daily build is needed.
 
 Manual trigger examples:
 

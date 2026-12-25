@@ -1,4 +1,5 @@
 import { unstable_cache } from "next/cache";
+import { graphStartDate, todayInColombo } from "@/lib/contribution-window";
 
 export type Activity = {
   date: string;
@@ -10,39 +11,47 @@ type GitHubContributionsResponse = {
   contributions: Activity[];
 };
 
-// Hard window for the home graph: 35 weeks keeps the squares at the size the
-// card was designed around. Move the end date forward as months pass.
-const GRAPH_END_DATE = "2026-10-31";
-const GRAPH_WEEKS = 35;
+const GITHUB_USERNAME = "Thirana";
 
-function graphStartDate(): string {
-  const end = new Date(`${GRAPH_END_DATE}T00:00:00Z`);
-  end.setUTCDate(end.getUTCDate() - GRAPH_WEEKS * 7 + 1);
-  return end.toISOString().slice(0, 10);
-}
-
-export const getCachedContributions = unstable_cache(
-  async (username: string) => {
+// `end` is part of the cache key, so a new day never gets yesterday's entry.
+const getContributionsUntil = unstable_cache(
+  async (username: string, end: string) => {
     const res = await fetch(
       `${process.env.GITHUB_CONTRIBUTIONS_API_URL ?? "https://github-contributions-api.jogruber.de"}/v4/${username}?y=last`,
+      { signal: AbortSignal.timeout(10_000) },
     );
+    if (!res.ok) {
+      throw new Error(`GitHub contributions request failed: ${res.status}`);
+    }
     const data = (await res.json()) as GitHubContributionsResponse;
-    const start = graphStartDate();
+    const start = graphStartDate(end);
 
     const contributions = data.contributions.filter(
-      (a) => a.date >= start && a.date <= GRAPH_END_DATE,
+      (a) => a.date >= start && a.date <= end,
     );
 
     // Pad both edges so the grid always spans the full window.
     if (!contributions.some((a) => a.date === start)) {
       contributions.unshift({ date: start, count: 0, level: 0 });
     }
-    if (!contributions.some((a) => a.date === GRAPH_END_DATE)) {
-      contributions.push({ date: GRAPH_END_DATE, count: 0, level: 0 });
+    if (!contributions.some((a) => a.date === end)) {
+      contributions.push({ date: end, count: 0, level: 0 });
     }
 
     return contributions;
   },
-  ["github-contributions-v3"],
-  { revalidate: 86400 },
+  ["github-contributions-v4"],
+  { revalidate: 3600 },
 );
+
+/** Daily contributions for the graph window that ends today. */
+export async function getCachedContributions(): Promise<Activity[]> {
+  try {
+    return await getContributionsUntil(GITHUB_USERNAME, todayInColombo());
+  } catch (error) {
+    // Do not fail a deploy because the data source is down: the browser asks
+    // again on load. At runtime, throwing keeps the last good page.
+    if (process.env.NEXT_PHASE === "phase-production-build") return [];
+    throw error;
+  }
+}
