@@ -266,11 +266,6 @@ Two routes got slightly slower:
 
 At full traffic, the new VM's CPU stayed low and its memory stayed flat, on a smaller machine type than the old VM. The old VM stayed attached to the load balancer with no traffic, so going back was still one import, until it was removed later.
 
-## What is next
-
-- **A second VM all the time.** At one VM, a VM that hangs is rebuilt by the group, but there is no other copy to serve requests while that happens. Nothing in the setup prevents a second VM; it is a change to the group's size.
-- **A prepared VM image** with Docker and the Ops Agent already installed, so a new VM is ready sooner.
-
 ## Why this mattered
 
 - **Product pages and checkout improved the most.** Both spent most of their time on database round trips, which the move removed.

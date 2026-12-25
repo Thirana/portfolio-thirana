@@ -80,7 +80,10 @@ function CardByline({ work }: { work: WorkMeta }) {
       </time>
       {work.badge ? (
         <>
-          <span aria-hidden>·</span>
+          {/* The badge wraps to its own line on phones, so drop the dot there. */}
+          <span aria-hidden className="hidden sm:inline">
+            ·
+          </span>
           <span className="inline-flex items-center gap-1 font-medium text-gl-primary">
             <Star className="size-3.5 fill-current" aria-hidden />
             {work.badge}
