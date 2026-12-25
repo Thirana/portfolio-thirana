@@ -293,7 +293,7 @@ Tactile and quiet: everything is a pill, and only one is solid.
 ### Lists
 
 - **Post list:** hairline-ruled rows (top, bottom, and between). Title in Satoshi 15px weight 600, Erode 15px summary clamped to two lines, Satoshi 13px faint date right-aligned on desktop and above the title on mobile. Hover fills the row with card white at 14px radius.
-- **Experience timeline:** company logo tile, company and role, date range with a chevron; entries start collapsed, including the current employer, and open (240ms, cubic-bezier(0.22, 1, 0.36, 1)) to reveal short-dash bullets and tags, connected by a dotted rail.
+- **Experience timeline:** company logo tile, company and role, date range with an ink label under it naming what is inside ("5 deep dives", "2 projects") with a chevron, which reads "Show less" when open; entries start collapsed, including the current employer, and open (240ms, cubic-bezier(0.22, 1, 0.36, 1)) to reveal short-dash bullets and tags, connected by a dotted rail.
 
 ### Navigation
 

@@ -57,7 +57,7 @@ export default async function Home() {
   for (const work of allWork) {
     (caseStudies[work.company] ??= []).push({
       slug: work.slug,
-      title: work.title,
+      title: work.cardTitle ?? work.title,
     });
   }
 
@@ -200,7 +200,7 @@ export default async function Home() {
             </div>
             {allWork.length > featuredWork.length ? (
               <Link href="/work" className="link-arrow">
-                All {allWork.length} case studies
+                All {allWork.length} deep dives
                 <ArrowRight className="size-3.5" />
               </Link>
             ) : null}

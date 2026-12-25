@@ -69,7 +69,7 @@ export default function SiteFooter() {
                 Contact
               </h2>
               <p className="mt-3 text-[15px] leading-[1.6] text-gl-text-muted">
-                Found a mistake in a post or a work note?{" "}
+                Found a mistake in a post or a deep dive?{" "}
                 <a
                   href={contactHref}
                   className="text-gl-primary underline decoration-gl-primary/35 underline-offset-3 transition-colors hover:decoration-gl-primary"

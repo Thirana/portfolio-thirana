@@ -17,9 +17,11 @@ export default async function Image({ params }: Props) {
   const { slug } = await params;
   const meta = await getWorkMetaBySlug(slug);
 
-  const title = meta?.title ?? "Case study";
+  const title = meta?.title ?? "Engineering deep dive";
   const summary = meta?.summary ?? siteConfig.description;
-  const byline = meta ? `${meta.companyName} - ${meta.role}` : "Case study";
+  const byline = meta
+    ? `${meta.companyName} - ${meta.role}`
+    : "Engineering deep dive";
 
   return new ImageResponse(
     <div
@@ -43,7 +45,7 @@ export default async function Image({ params }: Props) {
         }}
       >
         <div style={{ display: "flex", fontSize: 22, color: "#767268" }}>
-          Work case study
+          Engineering deep dive
         </div>
         <div
           style={{

@@ -204,7 +204,7 @@ export default function WorkCard({ work, headingLevel = "h3" }: WorkCardProps) {
           <HighlightTags work={work} limit={3} singleLine />
         </div>
         <span className="link-arrow shrink-0 max-sm:hidden">
-          Read<span className="sr-only"> the case study</span>
+          Read<span className="sr-only"> the deep dive</span>
           <ArrowRight className="size-3.5" aria-hidden />
         </span>
       </div>

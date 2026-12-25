@@ -7,7 +7,7 @@ import { Seam } from "@/components/Section";
 import { siteConfig } from "@/lib/site";
 
 const description =
-  "Case studies from production systems I have designed and run: the problem, the decisions and trade-offs, and what changed.";
+  "Engineering deep dives from production systems I have designed and run: the problem, the decisions and trade-offs, and what changed.";
 
 export const metadata: Metadata = {
   title: "Work",
@@ -38,7 +38,7 @@ export default async function WorkPage() {
         <PageIntro title="Work" lede={description} />
         <Seam />
         <p className="text-[17px] text-gl-text-muted">
-          The first case study is being written.
+          The first deep dive is being written.
         </p>
       </div>
     );

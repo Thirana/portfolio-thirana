@@ -39,6 +39,7 @@ export const WORK_EXPERIENCE: ExperienceItemType[] = [
     positions: [
       {
         id: "zoomi-eks-migration",
+        project: "Multi-Tenant Platform",
         title: "Multi-Tenant AWS EKS Migration",
         icon: "code",
         isExpanded: true,
@@ -56,6 +57,7 @@ export const WORK_EXPERIENCE: ExperienceItemType[] = [
       },
       {
         id: "zoomi-sso-migration",
+        project: "Multi-Tenant Platform",
         title: "Multi-Tenant SSO Migration",
         icon: "code",
         description:
@@ -64,6 +66,7 @@ export const WORK_EXPERIENCE: ExperienceItemType[] = [
       },
       {
         id: "zoomi-admin-dashboard",
+        project: "Multi-Tenant Platform",
         title: "Admin Dashboard for EKS Tenants",
         icon: "code",
         description:

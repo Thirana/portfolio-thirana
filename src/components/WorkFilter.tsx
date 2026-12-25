@@ -97,9 +97,10 @@ function WorkFilterView({
         title={title}
         lede={
           <span data-filtered={active ? "" : undefined}>
-            Case studies from production systems I have designed and run, from
-            the {word("browser")} and the {word("network")} to the {word("api")}
-            , the {word("database")}, {word("deploys")} and {word("security")}.
+            Engineering deep dives from production systems I have designed and
+            run, from the {word("browser")} and the {word("network")} to the{" "}
+            {word("api")}, the {word("database")}, {word("deploys")} and{" "}
+            {word("security")}.
           </span>
         }
         ledeClassName="max-w-none leading-[1.9]"
@@ -108,11 +109,11 @@ function WorkFilterView({
         <div className="flex min-h-7 items-center gap-2 font-sans text-[13px] text-gl-text-muted">
           <p role="status" className="flex items-center gap-1.5">
             {active ? (
-              `${shown.length} of ${items.length} notes about ${TOPIC_LOOK[active].inStatus}`
+              `${shown.length} of ${items.length} deep dives about ${TOPIC_LOOK[active].inStatus}`
             ) : (
               <>
                 <MousePointerClick className="size-3.5" aria-hidden />
-                Pick a colored word to filter the notes
+                Pick a colored word to filter the deep dives
               </>
             )}
           </p>
