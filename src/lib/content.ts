@@ -3,6 +3,11 @@ import path from "node:path";
 import matter from "gray-matter";
 import { unstable_cache } from "next/cache";
 import { WORK_EXPERIENCE } from "@/content/experience";
+import {
+  WORK_TOPICS,
+  isWorkTopic,
+  type WorkTopic,
+} from "@/content/work-topics";
 
 export type ContentMeta = {
   slug: string;
@@ -104,6 +109,8 @@ export type WorkMeta = {
   companyLogo?: string;
   role: string;
   tech: string[];
+  /** What the note is mainly about; the filter on /work uses these. */
+  topics: WorkTopic[];
   highlights: WorkHighlight[];
   glance: WorkGlanceRow[];
   outcomes: string[];
@@ -350,6 +357,13 @@ function normalizeWorkMeta(
     `company "${String(company)}" is not an id in src/content/experience.ts`,
   );
 
+  const topics: unknown[] = Array.isArray(data.topics) ? data.topics : [];
+  assertWorkField(
+    topics.length >= 1 && topics.length <= 3 && topics.every(isWorkTopic),
+    fileName,
+    `topics must list one to three of: ${WORK_TOPICS.join(", ")}`,
+  );
+
   const highlights = toRecords(data.highlights).map((item) => {
     const icon = item.icon as WorkHighlightIcon;
     assertWorkField(
@@ -399,6 +413,7 @@ function normalizeWorkMeta(
     companyLogo: experience?.companyLogo,
     role: typeof role === "string" ? role : defaultRole,
     tech: toStringArray(tech),
+    topics: topics.filter(isWorkTopic),
     highlights,
     glance,
     outcomes: toStringArray(data.outcomes),

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getAllWork } from "@/lib/content";
 import WorkCard from "@/components/WorkCard";
+import WorkFilter from "@/components/WorkFilter";
 import { PageIntro } from "@/components/PageIntro";
 import { Seam } from "@/components/Section";
 import { siteConfig } from "@/lib/site";
@@ -31,26 +32,26 @@ export const metadata: Metadata = {
 export default async function WorkPage() {
   const work = await getAllWork();
 
-  return (
-    <div className="space-y-8">
-      <PageIntro
-        title="Work"
-        lede="Case studies from production systems I have designed and run - the problem, the decisions, and what changed."
-      />
-
-      <Seam />
-
-      {work.length > 0 ? (
-        <div className="space-y-4">
-          {work.map((item) => (
-            <WorkCard key={item.slug} work={item} headingLevel="h2" />
-          ))}
-        </div>
-      ) : (
+  if (work.length === 0) {
+    return (
+      <div className="space-y-8">
+        <PageIntro title="Work" lede={description} />
+        <Seam />
         <p className="text-[17px] text-gl-text-muted">
           The first case study is being written.
         </p>
-      )}
-    </div>
+      </div>
+    );
+  }
+
+  return (
+    <WorkFilter
+      title="Work"
+      items={work.map((item) => ({
+        slug: item.slug,
+        topics: item.topics,
+        card: <WorkCard work={item} headingLevel="h2" />,
+      }))}
+    />
   );
 }
