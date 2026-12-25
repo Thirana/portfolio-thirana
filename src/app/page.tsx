@@ -33,7 +33,6 @@ import { RotatingFacts, type Fact } from "@/components/RotatingFacts";
 import WorkCard from "@/components/WorkCard";
 import { SecurityPractice } from "@/components/SecurityPractice";
 
-const GITHUB_USERNAME = "Thirana";
 const GITHUB_PROFILE_URL = "https://github.com/Thirana";
 
 // Brand tints for the social pills; anything unlisted stays ink.
@@ -58,11 +57,11 @@ export default async function Home() {
   for (const work of allWork) {
     (caseStudies[work.company] ??= []).push({
       slug: work.slug,
-      title: work.title,
+      title: work.cardTitle ?? work.title,
     });
   }
 
-  const contributions = getCachedContributions(GITHUB_USERNAME);
+  const contributions = getCachedContributions();
 
   const currentEmployer = WORK_EXPERIENCE.find((e) => e.isCurrentEmployer);
   const currentTitle =
@@ -170,7 +169,7 @@ export default async function Home() {
       <Seam />
 
       <Section title="Contributions" icon={Github} tone="var(--gl-swatch-1)">
-        <div className="card p-5 pb-6">
+        <div className="card p-5">
           <Suspense fallback={<GitHubContributionsFallback />}>
             <GitHubContributions
               contributions={contributions}
@@ -201,7 +200,7 @@ export default async function Home() {
             </div>
             {allWork.length > featuredWork.length ? (
               <Link href="/work" className="link-arrow">
-                All {allWork.length} case studies
+                All {allWork.length} deep dives
                 <ArrowRight className="size-3.5" />
               </Link>
             ) : null}

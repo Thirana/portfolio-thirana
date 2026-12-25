@@ -1,9 +1,10 @@
 "use client";
 
-import { use } from "react";
+import { use, useEffect, useState } from "react";
 import { format, parseISO } from "date-fns";
 import { Github } from "lucide-react";
 
+import { todayInColombo } from "@/lib/contribution-window";
 import { cn } from "@/lib/utils";
 import { Spinner } from "@/components/ui/spinner";
 import {
@@ -17,16 +18,41 @@ import {
   ContributionGraph,
   ContributionGraphBlock,
   ContributionGraphCalendar,
-  ContributionGraphFooter,
-  ContributionGraphLegend,
   ContributionGraphTotalCount,
 } from "@/components/contribution-graph";
+
+/**
+ * The page is saved on the server, so on a quiet site it can be from an
+ * earlier day. If the graph does not reach today, fetch the current data; if
+ * that fails, the older graph stays.
+ */
+function useCurrentContributions(saved: Activity[]) {
+  const [fresh, setFresh] = useState<Activity[] | null>(null);
+  const savedEnd = saved.at(-1)?.date ?? "";
+
+  useEffect(() => {
+    if (savedEnd >= todayInColombo()) return;
+    const controller = new AbortController();
+
+    fetch("/api/contributions", { signal: controller.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<Activity[]>) : null))
+      .then((data) => {
+        const end = data?.at(-1)?.date;
+        if (data && end && end > savedEnd) setFresh(data);
+      })
+      .catch(() => {});
+
+    return () => controller.abort();
+  }, [savedEnd]);
+
+  return fresh ?? saved;
+}
 
 export function GitHubContributions({
   contributions,
   githubProfileUrl,
   className,
-  hideFooter = false,
+  hideHeader = false,
   hideMonthLabels = false,
   blockSize = 9,
   blockMargin = 3,
@@ -34,12 +60,12 @@ export function GitHubContributions({
   contributions: Promise<Activity[]>;
   githubProfileUrl: string;
   className?: string;
-  hideFooter?: boolean;
+  hideHeader?: boolean;
   hideMonthLabels?: boolean;
   blockSize?: number;
   blockMargin?: number;
 }) {
-  const data = use(contributions);
+  const data = useCurrentContributions(use(contributions));
   // When month labels are hidden the label-height row is dead space;
   // setting fontSize=0 collapses it (labelHeight = 0 + LABEL_MARGIN = 8px).
   const fontSize = hideMonthLabels ? 0 : 14;
@@ -54,7 +80,7 @@ export function GitHubContributions({
         blockRadius={2}
         fontSize={fontSize}
       >
-        {!hideFooter && (
+        {!hideHeader && (
           <ContributionGraphTotalCount>
             {({ totalCount }) => (
               <div className="flex items-baseline justify-between gap-4 font-sans text-[14px] text-gl-text-muted">
@@ -83,7 +109,7 @@ export function GitHubContributions({
 
         <ContributionGraphCalendar
           className="no-scrollbar"
-          title="GitHub contributions in the last year"
+          title="GitHub contributions by day"
           hideMonthLabels={hideMonthLabels}
         >
           {({ activity, dayIndex, weekIndex }) => (
@@ -101,18 +127,12 @@ export function GitHubContributions({
                 <p>
                   {activity.count} contribution
                   {activity.count !== 1 ? "s" : ""} on{" "}
-                  {format(new Date(activity.date), "dd MMM yyyy")}
+                  {format(parseISO(activity.date), "dd MMM yyyy")}
                 </p>
               </TooltipContent>
             </Tooltip>
           )}
         </ContributionGraphCalendar>
-
-        {!hideFooter && (
-          <ContributionGraphFooter className="justify-end font-sans text-[12px]">
-            <ContributionGraphLegend />
-          </ContributionGraphFooter>
-        )}
       </ContributionGraph>
     </TooltipProvider>
   );

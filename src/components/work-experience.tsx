@@ -24,6 +24,8 @@ export type ExperiencePositionIconType =
 export type ExperiencePositionItemType = {
   id: string;
   title: string;
+  /** Project this row is part of; consecutive rows sharing it are grouped. */
+  project?: string;
   /** Omit for project-style rows that don't represent a separate employment period */
   employmentPeriod?: {
     /** MM.YYYY or YYYY format */
@@ -106,6 +108,18 @@ function companyPeriod(experience: ExperienceItemType): Period | null {
   return { start, end: byEnd[0].end };
 }
 
+/** Names what opening an entry shows, so there is a reason to open it. */
+function detailsLabel(experience: ExperienceItemType, caseStudyCount: number) {
+  if (caseStudyCount > 0) {
+    return `${caseStudyCount} deep ${caseStudyCount === 1 ? "dive" : "dives"}`;
+  }
+  // With a company-level role, the positions are projects within it.
+  const projects = experience.role
+    ? new Set(experience.positions.map((p) => p.project ?? p.id)).size
+    : 0;
+  return projects > 1 ? `${projects} projects` : "What I worked on";
+}
+
 function ExperienceItem({
   experience,
   caseStudies,
@@ -161,13 +175,23 @@ function ExperienceItem({
                 {subtitle}
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2 pt-0.5 font-sans text-[13px] tabular-nums text-gl-text-muted">
+            <div className="flex shrink-0 flex-col items-start gap-1 pt-0.5 font-sans text-[13px] tabular-nums text-gl-text-muted sm:items-end">
               {period ? <PeriodLabel period={period} /> : null}
               {hasDetails ? (
-                <ChevronDownIcon
-                  className="size-4 text-gl-text-faint transition-transform duration-200 group-hover:text-gl-text group-data-[state=open]:rotate-180"
-                  aria-hidden
-                />
+                <span className="inline-flex items-center gap-1 font-medium text-gl-text">
+                  <span className="decoration-gl-border-strong underline-offset-[3px] group-hover:underline">
+                    <span className="group-data-[state=open]:hidden">
+                      {detailsLabel(experience, caseStudies.length)}
+                    </span>
+                    <span className="hidden group-data-[state=open]:inline">
+                      Show less
+                    </span>
+                  </span>
+                  <ChevronDownIcon
+                    className="size-3.5 transition-transform duration-200 group-data-[state=open]:rotate-180"
+                    aria-hidden
+                  />
+                </span>
               ) : null}
             </div>
           </div>
@@ -175,12 +199,20 @@ function ExperienceItem({
 
         <CollapsibleContent className="overflow-hidden data-[state=closed]:animate-collapsible-up data-[state=open]:animate-collapsible-down">
           <div className="space-y-6 pt-4 pl-[52px]">
-            {experience.positions.map((position) => (
-              <ExperiencePosition
-                key={position.id}
-                position={position}
-                showTitle={showPositionTitles}
-              />
+            {experience.positions.map((position, index) => (
+              <div key={position.id} className="space-y-3">
+                {position.project &&
+                position.project !==
+                  experience.positions[index - 1]?.project ? (
+                  <h4 className="font-sans text-[15px] font-semibold text-gl-text">
+                    {position.project}
+                  </h4>
+                ) : null}
+                <ExperiencePosition
+                  position={position}
+                  showTitle={showPositionTitles}
+                />
+              </div>
             ))}
             {caseStudies.length > 0 ? (
               <CaseStudies items={caseStudies} />
@@ -199,13 +231,22 @@ function ExperiencePosition({
   position: ExperiencePositionItemType;
   showTitle: boolean;
 }) {
+  // Under a project heading, the row's own title steps down a level.
+  const Title = position.project ? "h5" : "h4";
   return (
     <div className="space-y-2">
       {showTitle ? (
         <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-          <h4 className="font-sans text-[15px] font-semibold text-gl-text">
+          <Title
+            className={cn(
+              "font-sans",
+              position.project
+                ? "text-[14px] font-medium text-gl-text-muted"
+                : "text-[15px] font-semibold text-gl-text",
+            )}
+          >
             {position.title}
-          </h4>
+          </Title>
           {position.employmentPeriod ? (
             <span className="font-sans text-[13px] tabular-nums text-gl-text-faint">
               <PeriodLabel period={position.employmentPeriod} />
@@ -235,7 +276,7 @@ function CaseStudies({ items }: { items: CaseStudyLink[] }) {
   return (
     <div className="space-y-2">
       <h4 className="font-sans text-[13px] font-medium text-gl-text-faint">
-        Case studies
+        Engineering deep dives
       </h4>
       <ul className="space-y-2">
         {items.map((item) => (

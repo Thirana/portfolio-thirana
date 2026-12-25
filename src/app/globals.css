@@ -29,6 +29,13 @@
   --gl-swatch-4: #95691a;
   --gl-swatch-5: #b2553a;
   --gl-swatch-6: #257a91;
+  /* Pastels from the card drawings, for the topic words on /work */
+  --gl-pastel-teal: #d6eaf0;
+  --gl-pastel-indigo: #e3e4f6;
+  --gl-pastel-moss: #dcefe2;
+  --gl-pastel-plum: #f1dde6;
+  --gl-pastel-brick: #f8e0d8;
+  --gl-pastel-ochre: #f3e2bd;
   --gl-success: #23683c;
   --gl-success-soft: #e5f1e8;
   --gl-warning: #855a12;
@@ -329,6 +336,41 @@ html {
   .sketch.sketch-pill {
     --sketch-r1: 15px 13px 16px 12px / 13px 16px 12px 15px;
     --sketch-r2: 12px 16px 13px 15px / 16px 12px 15px 13px;
+  }
+
+  /* A topic in the /work intro: a pastel word that presses like a button.
+     Picking one draws its outline in full ink and quiets the others. */
+  .topic-word {
+    --sketch-fill: var(--topic-fill);
+    --sketch-ink: color-mix(in oklab, var(--topic-ink) 45%, transparent);
+    display: inline-block;
+    padding: 0 0.4em;
+    font-size: 0.95em;
+    font-weight: 500;
+    line-height: 1.6;
+    color: var(--gl-text);
+    cursor: pointer;
+    transition:
+      transform 150ms ease,
+      opacity 150ms ease;
+  }
+  .topic-word:hover {
+    --sketch-ink: var(--topic-ink);
+    transform: translateY(-1px) rotate(-1.5deg);
+  }
+  .topic-word:active {
+    transform: scale(0.96);
+  }
+  .topic-word[aria-pressed="true"] {
+    --sketch-ink: var(--topic-ink);
+  }
+  .topic-word[aria-pressed="true"]::before {
+    border-width: 2px;
+  }
+  [data-filtered]
+    .topic-word[aria-pressed="false"]:not(:hover, :focus-visible) {
+    --sketch-fill: color-mix(in oklab, var(--topic-fill) 40%, transparent);
+    --sketch-ink: color-mix(in oklab, var(--topic-ink) 22%, transparent);
   }
 
   /* Dashed seam between sections */
