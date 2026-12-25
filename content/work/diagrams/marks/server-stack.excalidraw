@@ -1,0 +1,20 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {"type": "rectangle", "id": "u1", "x": 10, "y": 8, "width": 78, "height": 22, "strokeColor": "#257a91", "backgroundColor": "#d6eaf0", "fillStyle": "solid", "strokeWidth": 4, "roughness": 1.4, "seed": 6001, "roundness": {"type": 3}},
+    {"type": "ellipse", "id": "l1", "x": 18, "y": 15, "width": 8, "height": 8, "strokeColor": "#257a91", "backgroundColor": "#257a91", "fillStyle": "solid", "strokeWidth": 2, "roughness": 1.4, "seed": 6002},
+    {"type": "line", "id": "s1", "x": 50, "y": 19, "width": 28, "height": 0, "points": [[0, 0], [28, 0]], "strokeColor": "#257a91", "backgroundColor": "transparent", "strokeWidth": 3, "roughness": 1.4, "seed": 6003},
+
+    {"type": "rectangle", "id": "u2", "x": 10, "y": 38, "width": 78, "height": 22, "strokeColor": "#257a91", "backgroundColor": "#d6eaf0", "fillStyle": "solid", "strokeWidth": 4, "roughness": 1.4, "seed": 6004, "roundness": {"type": 3}},
+    {"type": "ellipse", "id": "l2", "x": 18, "y": 45, "width": 8, "height": 8, "strokeColor": "#257a91", "backgroundColor": "#257a91", "fillStyle": "solid", "strokeWidth": 2, "roughness": 1.4, "seed": 6005},
+    {"type": "line", "id": "s2", "x": 50, "y": 49, "width": 28, "height": 0, "points": [[0, 0], [28, 0]], "strokeColor": "#257a91", "backgroundColor": "transparent", "strokeWidth": 3, "roughness": 1.4, "seed": 6006},
+
+    {"type": "rectangle", "id": "u3", "x": 10, "y": 68, "width": 78, "height": 22, "strokeColor": "#257a91", "backgroundColor": "#ffffff", "fillStyle": "solid", "strokeWidth": 3, "strokeStyle": "dashed", "roughness": 1.4, "seed": 6007, "roundness": {"type": 3}},
+    {"type": "line", "id": "p_h", "x": 41, "y": 79, "width": 16, "height": 0, "points": [[0, 0], [16, 0]], "strokeColor": "#257a91", "backgroundColor": "transparent", "strokeWidth": 3, "roughness": 1.4, "seed": 6008},
+    {"type": "line", "id": "p_v", "x": 49, "y": 71, "width": 0, "height": 16, "points": [[0, 0], [0, 16]], "strokeColor": "#257a91", "backgroundColor": "transparent", "strokeWidth": 3, "roughness": 1.4, "seed": 6009}
+  ],
+  "appState": {"viewBackgroundColor": "#ffffff", "gridSize": 20, "exportBackground": false},
+  "files": {}
+}
